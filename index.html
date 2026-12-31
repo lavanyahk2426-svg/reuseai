@@ -238,7 +238,7 @@ footer{background:var(--green-900);color:#cfe8da;padding:48px 0 28px}
       <div class="hero-stats">
         <div><strong>6</strong><span>kinds of waste</span></div>
         <div><strong>3 steps</strong><span>from photo to answer</span></div>
-        <div><strong>Under 5 s</strong><span>to get a result</span></div>
+        <div><strong>On device</strong><span>your photo isn’t uploaded</span></div>
       </div>
     </div>
     <div class="scan-card" aria-hidden="true">
@@ -305,7 +305,7 @@ footer{background:var(--green-900);color:#cfe8da;padding:48px 0 28px}
     </div>
     <div class="steps">
       <div class="step reveal"><div class="num">1</div><h3>Show us the item</h3><p>Click a picture or pick one from your gallery. A plain background helps.</p></div>
-      <div class="step reveal"><div class="num">2</div><h3>We take a guess</h3><p>This demo guesses from the file name and the photo’s colours. A trained AI model is our next step.</p></div>
+      <div class="step reveal"><div class="num">2</div><h3>We take a guess</h3><p>An AI model in your browser compares your photo with descriptions of common waste items.</p></div>
       <div class="step reveal"><div class="num">3</div><h3>Bin it or reuse it</h3><p>See the right bin, how to prepare the item and a few ideas for using it again.</p></div>
     </div>
   </div>
@@ -338,12 +338,12 @@ footer{background:var(--green-900);color:#cfe8da;padding:48px 0 28px}
       <span class="badge">🎓 College mini-project</span>
       <h2 style="font-size:clamp(1.9rem,4vw,2.7rem);line-height:1.15;letter-spacing:-.02em;font-weight:800;margin-bottom:18px">About ReUseAI</h2>
       <p>ReUseAI – AI-Powered Waste Recognition and Reuse Assistant is our college mini-project. It started with a simple problem: many of us want to recycle, but we stand at the dustbin wondering which one to use.</p>
-      <p>Right now the results are simulated, so please don’t treat them as real AI predictions. We built the whole experience first and plan to connect a trained model next.</p>
-      <div class="tech"><span>HTML5</span><span>CSS3</span><span>JavaScript</span><span>Computer vision (planned)</span><span>Responsive design</span></div>
+      <p>Photos are checked by CLIP, a pre-trained model that runs in your browser through Transformers.js. It can make mistakes, so use your own judgement too.</p>
+      <div class="tech"><span>HTML5</span><span>CSS3</span><span>JavaScript</span><span>CLIP + Transformers.js</span><span>Responsive design</span></div>
     </div>
     <div class="goals">
       <div class="goal reveal"><div class="g-ico">🎯</div><div><h4>Our goal</h4><p>To help students and families pick the right bin without overthinking it.</p></div></div>
-      <div class="goal reveal"><div class="g-ico">🔭</div><div><h4>What’s next</h4><p>A trained model, live camera scanning and more local languages.</p></div></div>
+      <div class="goal reveal"><div class="g-ico">🔭</div><div><h4>What’s next</h4><p>Testing with more local waste items, live camera scanning and more local languages.</p></div></div>
       <div class="goal reveal"><div class="g-ico">🌍</div><div><h4>Why it matters</h4><p>When waste is sorted well, more gets recycled and our surroundings stay cleaner.</p></div></div>
     </div>
   </div>
@@ -430,10 +430,10 @@ showGuide('plastic');
 /* ---------- Six bins ---------- */
 const bins = document.getElementById('bins'), binMsg = document.getElementById('binMsg'), binIdle = binMsg.textContent;
 bins.innerHTML = KEYS.map(k => `<div class="sbin" data-k="${k}" style="--c:${WASTE[k].color}"><div class="lid"></div><div class="body">${WASTE[k].icon}</div><b>${WASTE[k].name} bin</b><small></small></div>`).join('');
-function markBin(key){
+function markBin(key, chosen){
   bins.classList.toggle('picked', !!key);
   bins.querySelectorAll('.sbin').forEach(b => { const on = b.dataset.k === key; b.classList.toggle('on', on); b.querySelector('small').textContent = on ? 'Put it here' : ''; });
-  binMsg.textContent = key ? `Our guess is ${WASTE[key].name}, so put it in the ${WASTE[key].name} bin.` : binIdle;
+  binMsg.textContent = key ? `${chosen ? 'You picked' : 'Our guess is'} ${WASTE[key].name}, so put it in the ${WASTE[key].name} bin.` : binIdle;
 }
 
 /* ---------- Upload + simulated AI ---------- */
@@ -447,6 +447,7 @@ let currentFile = null;
 function loadFile(file, label){
   if(!file || !file.type.startsWith('image/')){ msg.textContent = 'That doesn’t look like a photo. Try a JPG, PNG or WEBP.'; return; }
   currentFile = file;
+  runId++; drop.classList.remove('scanning');
   const reader = new FileReader();
   reader.onload = e => {
     preview.src = e.target.result;
@@ -463,7 +464,7 @@ fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
 drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
 drop.addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); fileInput.click(); } });
 clearBtn.addEventListener('click', () => {
-  currentFile = null; fileInput.value = ''; preview.removeAttribute('src');
+  runId++; currentFile = null; fileInput.value = ''; preview.removeAttribute('src');
   drop.classList.remove('has-img','scanning'); analyzeBtn.disabled = true; clearBtn.disabled = true;
   msg.textContent = 'Add a photo to get started.'; panel.innerHTML = emptyHTML; markBin(null);
 });
@@ -543,53 +544,90 @@ document.addEventListener('keydown', e => {
 camInput.addEventListener('change', e => { if(e.target.files[0]) loadFile(e.target.files[0], 'Photo captured.'); camInput.value = ''; });
 window.addEventListener('pagehide', stopCamera);
 
-/* Simulated classifier: uses filename keywords first, then the image’s average colour. */
-const KEYWORDS = {
-  plastic:['plastic','bottle','pet','bag','wrapper','container','straw'],
-  paper:['paper','newspaper','book','notebook','cardboard','box','carton','magazine'],
-  metal:['metal','can','tin','foil','steel','aluminium','aluminum'],
-  glass:['glass','jar','wine','beer'],
-  organic:['food','fruit','banana','peel','vegetable','leaf','leaves','organic','apple','waste-food'],
-  ewaste:['phone','mobile','laptop','charger','battery','cable','earphone','ewaste','e-waste','electronic','keyboard','mouse']
+/* ---------- Image recognition (CLIP, runs inside the browser) ---------- */
+const LIB_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+const MODEL = 'Xenova/clip-vit-base-patch32';
+/* The model compares the photo with each description. Add more lines to teach it more items. */
+const LABELS = {
+  plastic:['a plastic bottle','a plastic bag','a plastic food container','a plastic cup','a plastic wrapper or packet'],
+  paper:['a newspaper','a cardboard box','a sheet of paper','a notebook or book','a paper cup or paper bag'],
+  metal:['a metal drink can','a tin food can','crumpled aluminium foil','a metal lid or scrap metal'],
+  glass:['a glass bottle','a glass jar','a drinking glass','broken glass'],
+  organic:['a banana peel','fruit or vegetable scraps','leftover food','dry leaves or garden waste','egg shells'],
+  ewaste:['a mobile phone','a laptop, keyboard or computer mouse','a charger or cable','a battery','earphones or an electronic gadget'],
+  none:['a person','an animal','a room or a building','a landscape','a blank wall or an empty surface']
 };
-function colourGuess(img){
-  const c = document.createElement('canvas'), s = 48; c.width = c.height = s;
-  const x = c.getContext('2d'); x.drawImage(img,0,0,s,s);
-  const d = x.getImageData(0,0,s,s).data; let r=0,g=0,b=0,n=0;
-  for(let i=0;i<d.length;i+=4){ r+=d[i]; g+=d[i+1]; b+=d[i+2]; n++; }
-  r/=n; g/=n; b/=n;
-  const max = Math.max(r,g,b), min = Math.min(r,g,b), sat = max ? (max-min)/max : 0, bright = (r+g+b)/3;
-  if(g > r+8 && g > b+8) return 'organic';
-  if(r > b+25 && r > g && bright > 90 && sat > .25) return 'paper';
-  if(b > r+15 && b >= g-5) return 'plastic';
-  if(sat < .12 && bright < 110) return 'ewaste';
-  if(sat < .12) return 'metal';
-  return 'glass';
+const LABEL_KEY = {};
+Object.entries(LABELS).forEach(([k,list]) => list.forEach(l => LABEL_KEY[l] = k));
+
+let modelPromise = null;
+function loadModel(){
+  if(!modelPromise){
+    modelPromise = import(LIB_URL)
+      .then(t => t.pipeline('zero-shot-image-classification', MODEL, {dtype:'q8'}))
+      .catch(err => { modelPromise = null; throw err; });
+  }
+  return modelPromise;
 }
-function classify(file, img){
-  const name = file.name.toLowerCase();
-  for(const k of KEYS){ if(KEYWORDS[k].some(w => name.includes(w))) return {key:k, conf:90 + Math.floor(Math.random()*8)}; }
-  return {key:colourGuess(img), conf:72 + Math.floor(Math.random()*15)};
+async function classify(src){
+  const model = await loadModel();
+  const out = await model(src, Object.keys(LABEL_KEY), {hypothesis_template:'a photo of {}'});
+  const total = {};
+  out.forEach(o => { const k = LABEL_KEY[o.label]; total[k] = (total[k] || 0) + o.score; });
+  const [key, score] = Object.entries(total).sort((a,b) => b[1] - a[1])[0];
+  return {key, conf:Math.round(score * 100)};
 }
-analyzeBtn.addEventListener('click', () => {
+
+function showResult(key, conf){
+  const w = WASTE[key], byModel = conf !== undefined;
+  markBin(key, !byModel);
+  panel.innerHTML = `<div class="result fade-in">
+    <h3><span style="font-size:2.2rem">${w.icon}</span> ${w.name} <span class="pill">${byModel ? 'Our guess' : 'Your choice'}</span></h3>
+    ${byModel ? `<div class="conf"><span>Confidence</span><span>${conf}%</span></div><div class="bar"><i id="barFill"></i></div>` : ''}
+    <h4>Which bin?</h4><span class="bin"><span class="dot" style="background:${w.color}"></span>${w.bin}</span>
+    <h4>How to dispose of it</h4><ul>${w.dispose.map(i=>`<li>${i}</li>`).join('')}</ul>
+    <h4>Ways to reuse it</h4><ul>${w.reuse.map(i=>`<li>${i}</li>`).join('')}</ul>
+    ${byModel ? '<p class="note">The AI can make mistakes. Wrong answer? Pick the right type:</p>' + pickerHTML() : ''}</div>`;
+  if(byModel){
+    bindPicker();
+    requestAnimationFrame(() => requestAnimationFrame(() => { const f = document.getElementById('barFill'); if(f) f.style.width = conf + '%'; }));
+  }
+}
+function pickerHTML(){
+  return '<div class="id-actions">' + KEYS.map(k => `<button type="button" class="btn btn-ghost pick" data-k="${k}">${WASTE[k].icon} ${WASTE[k].name}</button>`).join('') + '</div>';
+}
+function bindPicker(){
+  panel.querySelectorAll('.pick').forEach(b => b.addEventListener('click', () => showResult(b.dataset.k)));
+}
+function showUnsure(icon, title, text){
+  markBin(null);
+  panel.innerHTML = `<div class="result fade-in"><h3><span style="font-size:2.2rem">${icon}</span> ${title}</h3>
+    <p style="color:var(--muted);margin-top:10px">${text}</p><h4>Or pick the type yourself</h4>${pickerHTML()}</div>`;
+  bindPicker();
+}
+
+/* Changes whenever the photo is changed or cleared, so an old answer is never shown for a new photo. */
+let runId = 0;
+analyzeBtn.addEventListener('click', async () => {
   if(!currentFile) return;
-  analyzeBtn.disabled = true; drop.classList.add('scanning');
-  msg.textContent = 'Having a look…';
+  const id = ++runId;
+  analyzeBtn.disabled = true; drop.classList.add('scanning'); markBin(null);
+  msg.textContent = 'Having a look… The first time can take a minute while the AI model downloads.';
   panel.innerHTML = '<div class="result-empty"><div><div class="big">🔬</div><p>Checking your photo…</p></div></div>';
-  setTimeout(() => {
-    const res = classify(currentFile, preview), w = WASTE[res.key];
-    drop.classList.remove('scanning'); analyzeBtn.disabled = false; markBin(res.key);
+  try{
+    const res = await classify(preview.src);
+    if(id !== runId) return;
+    if(res.key === 'none') showUnsure('🤔', 'This doesn’t look like waste', 'Try a close photo of one item on a plain background.');
+    else if(res.conf < 45) showUnsure('🤔', 'Not sure about this one', 'Try a clearer, closer photo in good light.');
+    else showResult(res.key, res.conf);
     msg.textContent = 'All done. Try another item if you like.';
-    panel.innerHTML = `<div class="result fade-in">
-      <h3><span style="font-size:2.2rem">${w.icon}</span> ${w.name} <span class="pill">Our guess</span></h3>
-      <div class="conf"><span>Confidence</span><span>${res.conf}%</span></div>
-      <div class="bar"><i id="barFill"></i></div>
-      <h4>Which bin?</h4><span class="bin"><span class="dot" style="background:${w.color}"></span>${w.bin}</span>
-      <h4>How to dispose of it</h4><ul>${w.dispose.map(i=>`<li>${i}</li>`).join('')}</ul>
-      <h4>Ways to reuse it</h4><ul>${w.reuse.map(i=>`<li>${i}</li>`).join('')}</ul>
-      <p class="note">Demo mode: this result comes from a simulated classifier, not a trained model.</p></div>`;
-    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('barFill').style.width = res.conf + '%'));
-  }, 2200);
+  }catch(err){
+    if(id !== runId) return;
+    console.error(err);
+    showUnsure('⚠️', 'Couldn’t run the AI model', 'Check your internet connection and press Identify Waste again.');
+    msg.textContent = 'The model did not load.';
+  }
+  drop.classList.remove('scanning'); analyzeBtn.disabled = false;
 });
 
 /* ---------- Hero demo rotation ---------- */
